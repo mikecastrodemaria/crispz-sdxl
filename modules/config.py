@@ -168,8 +168,16 @@ def get_dir_or_set_default(key, default_value, as_array=False, make_directory=Fa
         if make_directory:
             for d in v:
                 makedirs_with_log(d)
-        if all([os.path.exists(d) and os.path.isdir(d) for d in v]):
-            return v
+        # crispz-sdxl (2026-12-27): one missing folder used to throw the WHOLE list away
+        # (back to ../models/checkpoints/ with one terse line). Keep the folders that exist,
+        # name the ones that do not, fall back only when none is left.
+        present = [d for d in v if os.path.exists(d) and os.path.isdir(d)]
+        missing = [d for d in v if d not in present]
+        if missing and present:
+            print(f'[config] {key}: {len(missing)} folder(s) do not exist and are skipped: {missing}; '
+                  f'keeping {present}')
+        if present:
+            return present
 
     if v is not None:
         print(f'Failed to load config key: {json.dumps({key:v})} is invalid or does not exist; will use {json.dumps({key:default_value})} instead.')

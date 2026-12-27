@@ -41,6 +41,11 @@ Only fork-specific changes are listed here — upstream history is available via
   from torch's own view of the GPU capability (sm_100 and above: cu128), so the choice no
   longer depends on parsing nvidia-smi.
 
+- `path_checkpoints` / `path_loras` as a list: one missing folder threw the whole list
+  away (back to `models/checkpoints`, one terse console line). `modules/config.py` now keeps
+  the folders that exist and names the missing ones; `czp doctor` validates `config.txt`
+  (JSON error with line and column, each model folder with its file count).
+
 ### Notes
 - Not run here: the Windows scripts (no cmd.exe) and a full install (no GPU). Mike's first
   `install.bat` run found the two problems above; the second run is the validation.

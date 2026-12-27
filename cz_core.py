@@ -76,6 +76,8 @@ def load_config(path=None):
         block = {}
     cfg = dict(DEFAULTS)
     for key, value in block.items():
+        if key.startswith('_'):
+            continue  # "_comment" and friends, as in config-sample.txt
         if key not in DEFAULTS:
             log(f'config.txt "{CONFIG_KEY}.{key}" is not a known key (ignored)')
         cfg[key] = value

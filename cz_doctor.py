@@ -104,6 +104,60 @@ def _module_version(name):
         return f'broken ({type(e).__name__})'
 
 
+MODEL_PATH_KEYS = ('path_checkpoints', 'path_loras')
+MODEL_EXTENSIONS = ('.safetensors', '.ckpt', '.pth', '.pt', '.bin')
+
+
+def config_report(path=None):
+    """(lines, problems) about config.txt itself: JSON validity with the line and
+    column of the error, and the model folders of path_checkpoints / path_loras
+    one by one (Fooocus rejects the WHOLE list when one entry is missing and falls
+    back to models/checkpoints without a word a reader can act on). Mike's
+    question of 2026-12-27: two folders set, "it does not work", no error shown."""
+    path = path or os.environ.get('CRISPZ_CONFIG') or os.path.join(cz_core.ROOT, 'config.txt')
+    lines, problems = [], []
+    if not os.path.isfile(path):
+        lines.append(f'  config.txt      : none at {path} (defaults apply; install.bat creates one from config-sample.txt)')
+        return lines, problems
+    try:
+        with open(path, encoding='utf-8-sig') as f:
+            text = f.read()
+        data = json.loads(text)
+    except ValueError as e:
+        lines.append(f'  config.txt      : INVALID JSON at {path}: {e}')
+        hint = ('a single backslash in a Windows path (write D:\\\\Github, not D:\\Github), a comma after the '
+                'last entry of a block, or a missing quote')
+        problems.append(f'config.txt is not valid JSON ({e}): Fooocus and the crispz layer ignore ALL of it and run '
+                        f'on defaults. Usual causes: {hint}. Check the line and column above.')
+        return lines, problems
+    if not isinstance(data, dict):
+        problems.append('config.txt must be a JSON object')
+        return lines, problems
+    lines.append(f'  config.txt      : valid JSON, {len(data)} top-level keys ({path})')
+    for key in MODEL_PATH_KEYS:
+        value = data.get(key)
+        if value is None:
+            continue
+        entries = value if isinstance(value, list) else [value]
+        missing = []
+        for entry in entries:
+            entry = str(entry)
+            if os.path.isdir(entry):
+                count = sum(1 for _, _, files in os.walk(entry) for f in files if f.lower().endswith(MODEL_EXTENSIONS))
+                lines.append(f'    {key:<16}: {entry}  ({count} model files)')
+            else:
+                lines.append(f'    {key:<16}: {entry}  MISSING')
+                missing.append(entry)
+        if missing:
+            problems.append(f'{key}: {len(missing)} folder(s) do not exist ({"; ".join(missing)}). Fooocus then drops the '
+                            f'whole list and uses its default models folder. Fix the path (check the drive letter, '
+                            f'the case does not matter on Windows, spaces do) or remove the entry.')
+    if any(k in data for k in MODEL_PATH_KEYS):
+        lines.append('    note            : caps.models and caps.loras list SDXL only (cz_models.py); SD 1.5 files '
+                     'stay available in the Fooocus UI')
+    return lines, problems
+
+
 def probe(url, timeout=4):
     """{'state': 'ok' | 'legacy' | 'foreign' | 'no_endpoint' | 'down' | 'error', ...}"""
     body = json.dumps({'data': ['{}']}).encode('utf-8')
@@ -182,8 +236,12 @@ def report(url=None, out=None):
                         'crash at the first generation. Run install.bat again, it replaces torch with a build for '
                         'this GPU; by hand: python -m pip uninstall -y torch torchvision, then ' + BLACKWELL_TORCH)
 
+    cfg_lines, cfg_problems = config_report()
+    for text in cfg_lines:
+        line(text)
+    problems.extend(cfg_problems)
     cfg = cz_core.load_config()
-    line(f'  config.txt      : out_dir {cz_core.out_dir(cfg)}, tag {cfg["tag"]}, fake_engine {cfg["fake_engine"]}, '
+    line(f'  crispz block    : out_dir {cz_core.out_dir(cfg)}, tag {cfg["tag"]}, fake_engine {cfg["fake_engine"]}, '
          f'allow_model_switch {cfg["allow_model_switch"]}')
     if cz_core.fake_engine_enabled(cfg):
         line('  FAKE ENGINE     : on (CRISPZ_FAKE_ENGINE or crispz.fake_engine): placeholder images only')

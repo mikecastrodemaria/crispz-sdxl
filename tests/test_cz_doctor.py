@@ -163,5 +163,54 @@ class TestEnvironmentChecks(unittest.TestCase):
         self.assertIn(state, ('ok', 'no_cuda', 'arch_mismatch', 'no_torch'))
 
 
+class TestConfigReport(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix='czcfg_')
+        self.path = os.path.join(self.dir, 'config.txt')
+
+    def write(self, text):
+        with open(self.path, 'w', encoding='utf-8') as f:
+            f.write(text)
+
+    def test_invalid_json_gives_the_position_and_the_usual_causes(self):
+        self.write('{"path_checkpoints": ["D:\\Github\\x"],}')
+        lines, problems = cz_doctor.config_report(self.path)
+        self.assertIn('INVALID JSON', lines[0])
+        self.assertEqual(len(problems), 1)
+        self.assertIn('comma after the last entry', problems[0])
+
+    def test_missing_and_present_model_folders_are_listed_one_by_one(self):
+        present = os.path.join(self.dir, 'SDXL')
+        os.makedirs(present)
+        for name in ('a.safetensors', 'b.ckpt', 'readme.txt'):
+            open(os.path.join(present, name), 'w').close()
+        missing = os.path.join(self.dir, 'nope')
+        self.write(json.dumps({'path_checkpoints': [present, missing], 'path_loras': present}))
+        lines, problems = cz_doctor.config_report(self.path)
+        text = '\n'.join(lines)
+        self.assertIn('(2 model files)', text)
+        self.assertIn('MISSING', text)
+        self.assertEqual(len(problems), 1)
+        self.assertIn('path_checkpoints: 1 folder(s) do not exist', problems[0])
+        self.assertIn('SDXL only', text)
+
+    def test_no_config_is_not_a_problem(self):
+        lines, problems = cz_doctor.config_report(os.path.join(self.dir, 'absent.txt'))
+        self.assertEqual(problems, [])
+        self.assertIn('none at', lines[0])
+
+    def test_the_report_carries_config_problems(self):
+        self.write('{"crispz": {"_comment": "x", "tag": "xl"}, "path_loras": ["Z:\\nowhere"]}')
+        buf = io.StringIO()
+        with mock.patch.dict(os.environ, {'CRISPZ_CONFIG': self.path, 'CRISPZ_FAKE_ENGINE': '0'}), \
+                mock.patch.object(cz_doctor, 'numpy_ok', return_value=(True, '1.26.4')), \
+                mock.patch.object(cz_doctor, 'torch_fits_gpu', return_value=('ok', 'gpu')):
+            cz_doctor.main('http://127.0.0.1:9', buf)
+        out = buf.getvalue()
+        self.assertIn('path_loras: 1 folder(s) do not exist', out)
+        self.assertIn('tag xl', out)
+        self.assertNotIn('_comment', out)
+
+
 if __name__ == '__main__':
     unittest.main()
