@@ -18,7 +18,7 @@ if [ "$rc" -eq 11 ]; then
 fi
 git pull --ff-only || { echo "[update] pull failed, nothing changed"; exit 1; }
 echo "[update] requirements"
-"$PYTHON" -m pip install -r requirements_versions.txt --quiet
-"$PYTHON" -m pip install -r requirements_crispz.txt --quiet || echo "[update] WARNING: insightface not installed, faces stay off"
+"$PYTHON" -m pip install -r requirements_versions.txt -r requirements_crispz.txt --quiet || echo "[update] WARNING: a requirement failed, run install.sh"
+"$PYTHON" -s cz_doctor.py --numpy-check || "$PYTHON" -m pip install "numpy==1.26.4" "onnx==1.16.2" --quiet
 echo
 "$PYTHON" -s fooocus_protocol.py doctor

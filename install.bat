@@ -28,16 +28,42 @@ echo [install] python: %PYTHON%
 echo [install] pip, wheel
 %PYTHON% -m pip install --upgrade pip wheel --quiet
 
+REM torch: the Fooocus default is 2.1.0 cu121 (sm_50 to sm_90). An RTX 50xx (Blackwell,
+REM sm_120) needs a cu128 build: detected through nvidia-smi, and the doctor's --torch-check
+REM replaces a torch that cannot run on the GPU (seen 2026-12-27: torch 2.1 installed fine on
+REM a 5090 and would have crashed at the first generation). TORCH_COMMAND still wins.
+set "GPU_NAME="
+for /f "delims=" %%g in ('nvidia-smi --query-gpu=name --format=csv,noheader 2^>nul') do if not defined GPU_NAME set "GPU_NAME=%%g"
+if defined GPU_NAME echo [install] GPU: %GPU_NAME%
+if not defined TORCH_COMMAND (
+    echo %GPU_NAME% | findstr /i /c:"RTX 50" >nul && set "TORCH_COMMAND=pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128"
+)
 if not defined TORCH_COMMAND set "TORCH_COMMAND=pip install torch==2.1.0 torchvision==0.16.0 --extra-index-url https://download.pytorch.org/whl/cu121"
-%PYTHON% -c "import torch" >nul 2>&1 && (echo [install] torch already present, kept ^(set TORCH_COMMAND and delete it to change^)) || (
+set "NEED_TORCH=1"
+%PYTHON% -c "import torch" >nul 2>&1 && (
+    %PYTHON% -s cz_doctor.py --torch-check && set "NEED_TORCH=" || (
+        echo [install] the installed torch cannot run on this GPU: replacing it
+        %PYTHON% -m pip uninstall -y torch torchvision >nul
+    )
+)
+if defined NEED_TORCH (
     echo [install] %TORCH_COMMAND%
     %PYTHON% -m %TORCH_COMMAND% || (echo [install] ERROR: torch install failed & pause & exit /b 1)
+) else (
+    echo [install] torch kept ^(set TORCH_COMMAND and delete it to change^)
 )
 
-echo [install] requirements_versions.txt
-%PYTHON% -m pip install -r requirements_versions.txt || (echo [install] ERROR: Fooocus requirements failed & pause & exit /b 1)
-echo [install] requirements_crispz.txt ^(insightface for the faces op^)
-%PYTHON% -m pip install -r requirements_crispz.txt || echo [install] WARNING: insightface did not install: faces stay off ^(caps.supports.faces false^), everything else works.
+REM One pip call for both files: pip only honours the pins it sees together. Installed
+REM alone, insightface dragged numpy 2 in and broke torch, gradio and onnxruntime (2026-12-27).
+echo [install] requirements_versions.txt + requirements_crispz.txt ^(insightface for the faces op^)
+%PYTHON% -m pip install -r requirements_versions.txt -r requirements_crispz.txt || (
+    echo [install] WARNING: insightface did not install with the stack: retrying the Fooocus requirements alone, faces stay off
+    %PYTHON% -m pip install -r requirements_versions.txt || (echo [install] ERROR: Fooocus requirements failed & pause & exit /b 1)
+)
+%PYTHON% -s cz_doctor.py --numpy-check || (
+    echo [install] numpy 2 slipped in: pinning numpy 1.26.4 back
+    %PYTHON% -m pip install "numpy==1.26.4" "onnx==1.16.2" || (echo [install] ERROR: numpy pin failed & pause & exit /b 1)
+)
 
 if not exist config.txt (
     copy config-sample.txt config.txt >nul

@@ -148,6 +148,7 @@ keeps `path_outputs`, the crispz layer copies into `out/`, `crispz.keep_fooocus_
 | CPU tests, lot 3 | 75 crispz tests in 2 s (backends, UI specs and callbacks, layout with a fake gr, extras, outpaint) | `tests/test_cz_backend.py`, `tests/test_cz_ui.py` |
 | Gradio 3.41.2 on Python 3.13 | does not install (markupsafe wheel), so the real layout is untested here | lot 3 validation by Mike |
 | Lot 4 scripts | bash -n green on the 5 .sh; .bat files unrun (no cmd.exe here) | `tests/test_cz_scripts.py` |
+| install.bat, first run on the 5090 (2026-12-27) | torch 2.1 cu121 installed (no sm_120), insightface pulled numpy 2.2.6 and broke the stack | fixed: one pip call, numpy and onnx pinned, Blackwell detection, doctor checks |
 | Mike's library, czp local route, empty arch cache | 154 checkpoints and about 2500 LoRAs listed, SD 1.5, SVD, Flux, Qwen, Z-Image, Wan, Krea included | motivated `cz_models.py` |
 | Real engine, 5090 | not measured yet (no GPU in the cloud session) | lot 2 validation by Mike |
 | Fake render | 256x320 placeholder, under 50 ms | `cz_pipeline.FakeWorker.render` |

@@ -26,25 +26,45 @@ fi
 echo "[install] python: $PYTHON ($("$PYTHON" --version 2>&1))"
 "$PYTHON" -m pip install --upgrade pip wheel --quiet
 
+# torch: Fooocus default 2.1.0 cu121 (sm_50 to sm_90); an RTX 50xx (sm_120) needs cu128,
+# detected through nvidia-smi and the doctor's --torch-check. TORCH_COMMAND wins.
+GPU_NAME="$(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | head -n 1)"
+[ -n "$GPU_NAME" ] && echo "[install] GPU: $GPU_NAME"
 if [ "$(uname -s)" = "Darwin" ]; then
     DEFAULT_TORCH="pip install torch==2.1.0 torchvision==0.16.0"
+elif echo "$GPU_NAME" | grep -qi "RTX 50"; then
+    DEFAULT_TORCH="pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128"
 else
     DEFAULT_TORCH="pip install torch==2.1.0 torchvision==0.16.0 --extra-index-url https://download.pytorch.org/whl/cu121"
 fi
 TORCH_COMMAND="${TORCH_COMMAND:-$DEFAULT_TORCH}"
+NEED_TORCH=1
 if "$PYTHON" -c "import torch" >/dev/null 2>&1; then
-    echo "[install] torch already present, kept (set TORCH_COMMAND and remove it to change)"
-else
+    if "$PYTHON" -s cz_doctor.py --torch-check; then
+        NEED_TORCH=
+        echo "[install] torch kept (set TORCH_COMMAND and remove it to change)"
+    else
+        echo "[install] the installed torch cannot run on this GPU: replacing it"
+        "$PYTHON" -m pip uninstall -y torch torchvision >/dev/null
+    fi
+fi
+if [ -n "$NEED_TORCH" ]; then
     echo "[install] $TORCH_COMMAND"
     # shellcheck disable=SC2086
     "$PYTHON" -m $TORCH_COMMAND || { echo "[install] ERROR: torch install failed"; exit 1; }
 fi
 
-echo "[install] requirements_versions.txt"
-"$PYTHON" -m pip install -r requirements_versions.txt || { echo "[install] ERROR: Fooocus requirements failed"; exit 1; }
-echo "[install] requirements_crispz.txt (insightface for the faces op)"
-"$PYTHON" -m pip install -r requirements_crispz.txt \
-    || echo "[install] WARNING: insightface did not install: faces stay off (caps.supports.faces false), everything else works."
+# One pip call for both files: pip only honours the pins it sees together (2026-12-27:
+# insightface alone dragged numpy 2 in and broke torch, gradio and onnxruntime).
+echo "[install] requirements_versions.txt + requirements_crispz.txt (insightface for the faces op)"
+if ! "$PYTHON" -m pip install -r requirements_versions.txt -r requirements_crispz.txt; then
+    echo "[install] WARNING: insightface did not install with the stack: Fooocus requirements alone, faces stay off"
+    "$PYTHON" -m pip install -r requirements_versions.txt || { echo "[install] ERROR: Fooocus requirements failed"; exit 1; }
+fi
+if ! "$PYTHON" -s cz_doctor.py --numpy-check; then
+    echo "[install] numpy 2 slipped in: pinning numpy 1.26.4 back"
+    "$PYTHON" -m pip install "numpy==1.26.4" "onnx==1.16.2" || { echo "[install] ERROR: numpy pin failed"; exit 1; }
+fi
 
 if [ ! -f config.txt ]; then
     cp config-sample.txt config.txt

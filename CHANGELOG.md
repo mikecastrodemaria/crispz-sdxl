@@ -20,9 +20,21 @@ Only fork-specific changes are listed here — upstream history is available via
 - `Dockerfile`: `requirements_crispz.txt` installed (best effort, announced), `EXPOSE 7865 7866`.
 - `tests/test_cz_scripts.py`: shell syntax, entry points, ASCII `.bat`, pins, Dockerfile.
 
+### Fixed (after Mike's first install.bat run, 2026-12-27, RTX 5090)
+- insightface installed alone pulled onnx 1.23 and numpy 2.2.6, which broke torch 2.1,
+  gradio 3.41 and onnxruntime 1.18 (`_ARRAY_API not found`). `requirements_crispz.txt` pins
+  `numpy==1.26.4` and `onnx==1.16.2`, the scripts install both requirement files in one pip
+  call (the resolver only honours the pins it sees together) and `cz_doctor.py --numpy-check`
+  re-pins when something slipped.
+- torch 2.1.0 cu121 installed without a word on the RTX 5090 (sm_120 is not among its
+  kernels, sm_50 to sm_90): the first generation would have crashed. `install.*` detect an
+  RTX 50xx through nvidia-smi and default to torch 2.7.1 / torchvision 0.22.1 cu128;
+  `cz_doctor.py --torch-check` compares the GPU capability with `torch.cuda.get_arch_list()`
+  and the scripts replace a torch that cannot run. The doctor reports both in plain words.
+
 ### Notes
-- Not run here: the Windows scripts (no cmd.exe) and a full install (no GPU). The first real
-  pass is on Mike's machine: `install.bat`, then `boot_check.bat`.
+- Not run here: the Windows scripts (no cmd.exe) and a full install (no GPU). Mike's first
+  `install.bat` run found the two problems above; the second run is the validation.
 
 ## [crispz-sdxl 0.1.0] (unreleased): lot 3, the family UI and app.py
 

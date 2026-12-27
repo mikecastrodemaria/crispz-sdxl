@@ -35,11 +35,53 @@ def _git(*args):
         return None
 
 
+def numpy_ok():
+    """(ok, version). The pinned stack (torch 2.1, gradio 3.41, onnxruntime 1.18) is
+    built for numpy 1.x; numpy 2 makes every one of them fail at import."""
+    try:
+        import numpy
+    except Exception as e:
+        return False, f'broken ({type(e).__name__})'
+    return numpy.__version__.startswith('1.'), numpy.__version__
+
+
+def torch_fits_gpu():
+    """(state, detail). state: 'ok', 'no_cuda', 'arch_mismatch' or 'no_torch'.
+    arch_mismatch: the GPU's compute capability (sm_120 on an RTX 5090) is not
+    in torch.cuda.get_arch_list(): torch 2.1 cu121 stops at sm_90, so the kernels
+    cannot run. Seen on 2026-12-27. The fix is a cu128 torch (see BLACKWELL_TORCH)."""
+    try:
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore')
+            import torch
+            if not torch.cuda.is_available():
+                return 'no_cuda', f'torch {torch.__version__} without CUDA (CPU build, or no NVIDIA driver)'
+            name = torch.cuda.get_device_name(0)
+            major, minor = torch.cuda.get_device_capability(0)
+            arch = f'sm_{major}{minor}'
+            arches = [a.split('_')[1] if '_' in a else a for a in torch.cuda.get_arch_list()]
+            if f'{major}{minor}' not in arches:
+                return 'arch_mismatch', (f'{name} is {arch}; torch {torch.__version__} only has sm_'
+                                         + ', sm_'.join(arches) + f'. Needed: {BLACKWELL_TORCH}')
+            return 'ok', f'{name} ({arch}) with torch {torch.__version__}'
+    except ImportError:
+        return 'no_torch', 'torch is not installed'
+    except Exception as e:
+        return 'no_torch', f'torch import failed: {type(e).__name__}: {e}'
+
+
+BLACKWELL_TORCH = 'pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128'
+
+
 def _module_version(name):
     if importlib.util.find_spec(name) is None:
         return None
     try:
-        mod = __import__(name)
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore')
+            mod = __import__(name)
         return str(getattr(mod, '__version__', 'present'))
     except Exception as e:  # a broken install must not stop the report
         return f'broken ({type(e).__name__})'
@@ -102,6 +144,13 @@ def report(url=None, out=None):
         problems.append('cz_protocol.py is missing: this checkout predates crispz-sdxl')
 
     line(f'  python          : {sys.version.split()[0]} ({sys.executable})')
+    np_ok, np_version = numpy_ok()
+    line(f'  numpy           : {np_version}{"" if np_ok else "  <- must be 1.x"}')
+    if not np_ok:
+        problems.append('numpy 2 is installed but torch 2.1, gradio 3.41 and onnxruntime 1.18 are built for numpy '
+                        '1.x (every import below fails with "_ARRAY_API not found"). Run install.bat again: it '
+                        'installs requirements_versions.txt and requirements_crispz.txt in one pip call, which pins '
+                        'numpy 1.26.4; by hand: python -m pip install "numpy==1.26.4" "onnx==1.16.2"')
     for name, why in (('torch', 'the SDXL engine'), ('gradio', 'the app'), ('insightface', 'the faces op'),
                       ('onnxruntime', 'insightface')):
         v = _module_version(name)
@@ -109,13 +158,12 @@ def report(url=None, out=None):
         if name == 'insightface' and v is None:
             problems.append('insightface is not installed: cli_faces answers code 1 and caps.supports.faces '
                             'is false until "python -m pip install insightface" in the app\'s Python')
-    if _module_version('torch'):
-        try:
-            import torch
-            cuda = 'yes, ' + torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'no'
-            line(f'  cuda            : {cuda}')
-        except Exception as e:
-            line(f'  cuda            : unknown ({e})')
+    state, detail = torch_fits_gpu()
+    line(f'  cuda            : {detail}')
+    if state == 'arch_mismatch':
+        problems.append('this torch cannot run on this GPU (compute capability not compiled in): the engine would '
+                        'crash at the first generation. Run install.bat again, it replaces torch with a build for '
+                        'this GPU; by hand: python -m pip uninstall -y torch torchvision, then ' + BLACKWELL_TORCH)
 
     cfg = cz_core.load_config()
     line(f'  config.txt      : out_dir {cz_core.out_dir(cfg)}, tag {cfg["tag"]}, fake_engine {cfg["fake_engine"]}, '
@@ -183,6 +231,17 @@ def main(url=None, out=None):
         return 1
 
 
+def main_cli(argv):
+    if argv[:1] == ['--torch-check']:
+        state, detail = torch_fits_gpu()
+        print(f'[doctor] {detail}')
+        return 1 if state == 'arch_mismatch' else 0
+    if argv[:1] == ['--numpy-check']:
+        ok, version = numpy_ok()
+        print(f'[doctor] numpy {version}')
+        return 0 if ok else 1
+    return main(argv[1] if len(argv) > 1 and argv[0] == '--remote' else (argv[0] if argv else None))
+
+
 if __name__ == '__main__':
-    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] != '--remote' else
-                  (sys.argv[2] if len(sys.argv) > 2 else None)))
+    sys.exit(main_cli(sys.argv[1:]))

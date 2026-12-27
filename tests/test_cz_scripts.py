@@ -47,7 +47,17 @@ class TestScripts(unittest.TestCase):
 
     def test_requirements_crispz_pins_insightface(self):
         lines = [ln.strip() for ln in read('requirements_crispz.txt').splitlines() if ln.strip() and not ln.startswith('#')]
-        self.assertEqual(lines, ['insightface==0.7.3'])
+        self.assertEqual(lines, ['numpy==1.26.4', 'onnx==1.16.2', 'insightface==0.7.3'])
+
+    def test_install_pins_numpy_with_the_stack_and_knows_blackwell(self):
+        for ext in ('.bat', '.sh'):
+            text = read('install' + ext)
+            self.assertIn('-r requirements_versions.txt -r requirements_crispz.txt', text, 'one pip call for both files')
+            self.assertIn('--torch-check', text)
+            self.assertIn('--numpy-check', text)
+            self.assertIn('cu128', text)
+            self.assertIn('RTX 50', text)
+            self.assertIn('-r requirements_versions.txt -r requirements_crispz.txt', read('update' + ext))
 
     def test_dockerfile_installs_the_crispz_requirements_and_exposes_the_ui_port(self):
         text = read('Dockerfile')

@@ -91,7 +91,9 @@ class TestDoctor(unittest.TestCase):
                          'supports': {'faces': True}}
         with mock.patch.object(cz_doctor, '_git', side_effect=lambda *a: 'wip/crispz-sdxl' if 'HEAD' in a and
                                '--abbrev-ref' in a else 'abc1234'), \
-                mock.patch.object(cz_doctor, '_module_version', return_value='1.0'):
+                mock.patch.object(cz_doctor, '_module_version', return_value='1.0'), \
+                mock.patch.object(cz_doctor, 'numpy_ok', return_value=(True, '1.26.4')), \
+                mock.patch.object(cz_doctor, 'torch_fits_gpu', return_value=('ok', 'RTX 5090 (sm_120) with torch 2.7.1')):
             code, text = self.run_doctor(self.url)
         self.assertEqual(code, 0, text)
         self.assertIn('crispz-sdxl 0.1.0 on fooocus2026 2026.7.0', text)
@@ -106,6 +108,41 @@ class TestDoctor(unittest.TestCase):
             code, text = self.run_doctor(self.url)
         self.assertEqual(code, 1)
         self.assertIn('git checkout wip/crispz-sdxl', text)
+
+
+class TestEnvironmentChecks(unittest.TestCase):
+    def test_numpy_2_is_a_problem_with_the_fix_spelled_out(self):
+        with mock.patch.object(cz_doctor, 'numpy_ok', return_value=(False, '2.2.6')):
+            buf = io.StringIO()
+            with mock.patch.dict(os.environ, {'CRISPZ_FAKE_ENGINE': '0'}):
+                code = cz_doctor.main('http://127.0.0.1:9', buf)
+        self.assertEqual(code, 1)
+        self.assertIn('numpy==1.26.4', buf.getvalue())
+
+    def test_a_torch_without_the_gpu_arch_is_a_problem(self):
+        detail = ('NVIDIA GeForce RTX 5090 is sm_120; torch 2.1.0+cu121 only has sm_50, sm_90. Needed: '
+                  + cz_doctor.BLACKWELL_TORCH)
+        with mock.patch.object(cz_doctor, 'torch_fits_gpu', return_value=('arch_mismatch', detail)):
+            buf = io.StringIO()
+            code = cz_doctor.main('http://127.0.0.1:9', buf)
+            self.assertEqual(cz_doctor.main_cli(['--torch-check']), 1)
+        self.assertEqual(code, 1)
+        self.assertIn('cannot run on this GPU', buf.getvalue())
+        self.assertIn('cu128', buf.getvalue())
+        with mock.patch.object(cz_doctor, 'torch_fits_gpu', return_value=('no_torch', 'torch is not installed')):
+            self.assertEqual(cz_doctor.main_cli(['--torch-check']), 0)
+
+    def test_numpy_check_cli(self):
+        with mock.patch.object(cz_doctor, 'numpy_ok', return_value=(True, '1.26.4')):
+            self.assertEqual(cz_doctor.main_cli(['--numpy-check']), 0)
+        with mock.patch.object(cz_doctor, 'numpy_ok', return_value=(False, '2.2.6')):
+            self.assertEqual(cz_doctor.main_cli(['--numpy-check']), 1)
+
+    def test_real_numpy_here_is_reported(self):
+        ok, version = cz_doctor.numpy_ok()
+        self.assertTrue(version[0].isdigit())
+        state, detail = cz_doctor.torch_fits_gpu()
+        self.assertIn(state, ('ok', 'no_cuda', 'arch_mismatch', 'no_torch'))
 
 
 if __name__ == '__main__':

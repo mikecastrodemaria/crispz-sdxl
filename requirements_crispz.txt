@@ -1,6 +1,12 @@
 # crispz-sdxl layer on top of requirements_versions.txt (Fooocus2026).
+# Install BOTH files in ONE pip call (install.bat does): pip's resolver only
+# honours the pins it sees together. Seen on 2026-12-27 (Mike, RTX 5090 box):
+# installed alone, insightface pulled onnx 1.23 -> ml_dtypes 0.7 -> numpy 2.2.6,
+# which broke torch 2.1, gradio 3.41 and onnxruntime 1.18 (all built for numpy 1.x).
+numpy==1.26.4
+onnx==1.16.2
 # insightface: the faces op (cz_face.py, buffalo_l: SCRFD + ArcFace). It needs
 # onnxruntime, already pinned by Fooocus (1.18.1), and builds a small Cython
-# extension on install: on Windows the embedded Python has no compiler, so the
-# wheel from PyPI is what install.bat relies on (0.7.3 ships them for 3.10/3.11).
+# extension on install (a C compiler is needed on Windows without the wheel;
+# pip built it fine on Mike's machine with Python 3.10).
 insightface==0.7.3
