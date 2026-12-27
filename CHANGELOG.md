@@ -1,4 +1,4 @@
-# Changelog — Fooocus2025 (mikecastrodemaria fork)
+# Changelog — crispz-sdxl, formerly Fooocus2026 (mikecastrodemaria fork)
 
 This fork is based on [lllyasviel/Fooocus](https://github.com/lllyasviel/Fooocus) **v2.5.5**.
 Only fork-specific changes are listed here — upstream history is available via `git log`.
@@ -153,6 +153,23 @@ lots and open questions: `FORK.md`.
 - Nothing in `modules/`, `webui.py` or `fooocus_protocol.py` changes in this lot. The
   custom-26 endpoints keep answering as `fooocus2026`; how the two identities share one
   port is an open question in `FORK.md`.
+## Fixed: new installs and the Docker build — 2026-12-24
+
+### Fixed
+- `rembg` goes back from 2.0.82 to 2.0.57. Since 2026-11-07, 2.0.82 made
+  `requirements_versions.txt` impossible to install: it needs Python 3.11 or later and a
+  newer `tqdm` than the one pinned. New installs and the Docker build failed.
+
+## Renamed to crispz-sdxl — 2026-12-24
+
+### Changed
+- The GitHub repository `Fooocus2026` is now `crispz-sdxl`: same repository, same history,
+  stars, forks, issues and releases. The old address redirects. The reasons are in the readme.
+- Clone commands, the Colab notebook and the Hugging Face readme link use the new address.
+- The Docker image is published under both names, `ghcr.io/mikecastrodemaria/crispz-sdxl`
+  and `ghcr.io/mikecastrodemaria/fooocus2026`: existing installs keep getting updates.
+- No application code change at the rename. Since lot 2 of the crispz layer (above), `cli_caps`
+  answers `crispz-sdxl` and names `fooocus2026` in `caps.engine.tool`.
 
 ## [custom-40] — 2026-10-13 — Batch input lives in the Upscale tab, the list replaces the drop zone
 
