@@ -31,6 +31,10 @@ Only fork-specific changes are listed here — upstream history is available via
   RTX 50xx through nvidia-smi and default to torch 2.7.1 / torchvision 0.22.1 cu128;
   `cz_doctor.py --torch-check` compares the GPU capability with `torch.cuda.get_arch_list()`
   and the scripts replace a torch that cannot run. The doctor reports both in plain words.
+- Second run: numpy came back to 1.26.4 but torch was kept. The chained `a && b || (c)` of
+  `install.bat` is not reliable in cmd; the decision is now one word from
+  `cz_doctor.py --torch-state` (ok, no_cuda, arch_mismatch, no_torch), printed by the script
+  before it acts. The leftover `ml-dtypes` 0.7 (needs numpy 2) is removed with the re-pin.
 
 ### Notes
 - Not run here: the Windows scripts (no cmd.exe) and a full install (no GPU). Mike's first

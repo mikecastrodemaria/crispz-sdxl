@@ -132,6 +132,12 @@ class TestEnvironmentChecks(unittest.TestCase):
         with mock.patch.object(cz_doctor, 'torch_fits_gpu', return_value=('no_torch', 'torch is not installed')):
             self.assertEqual(cz_doctor.main_cli(['--torch-check']), 0)
 
+    def test_torch_state_prints_one_word(self):
+        with mock.patch.object(cz_doctor, 'torch_fits_gpu', return_value=('arch_mismatch', 'detail')):
+            with mock.patch('sys.stdout', new_callable=io.StringIO) as out:
+                self.assertEqual(cz_doctor.main_cli(['--torch-state']), 0)
+        self.assertEqual(out.getvalue().strip(), 'arch_mismatch')
+
     def test_numpy_check_cli(self):
         with mock.patch.object(cz_doctor, 'numpy_ok', return_value=(True, '1.26.4')):
             self.assertEqual(cz_doctor.main_cli(['--numpy-check']), 0)

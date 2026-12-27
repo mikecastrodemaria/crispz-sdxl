@@ -39,12 +39,16 @@ if not defined TORCH_COMMAND (
     echo %GPU_NAME% | findstr /i /c:"RTX 50" >nul && set "TORCH_COMMAND=pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128"
 )
 if not defined TORCH_COMMAND set "TORCH_COMMAND=pip install torch==2.1.0 torchvision==0.16.0 --extra-index-url https://download.pytorch.org/whl/cu121"
-set "NEED_TORCH=1"
-%PYTHON% -c "import torch" >nul 2>&1 && (
-    %PYTHON% -s cz_doctor.py --torch-check && set "NEED_TORCH=" || (
-        echo [install] the installed torch cannot run on this GPU: replacing it
-        %PYTHON% -m pip uninstall -y torch torchvision >nul
-    )
+REM The decision is one word from Python, printed here, never a chained && / || guess.
+set "TORCH_STATE=no_torch"
+for /f "delims=" %%s in ('%PYTHON% -s cz_doctor.py --torch-state 2^>nul') do set "TORCH_STATE=%%s"
+echo [install] torch state: %TORCH_STATE%
+set "NEED_TORCH="
+if "%TORCH_STATE%"=="no_torch" set "NEED_TORCH=1"
+if "%TORCH_STATE%"=="arch_mismatch" (
+    echo [install] the installed torch cannot run on this GPU: removing it
+    %PYTHON% -m pip uninstall -y torch torchvision
+    set "NEED_TORCH=1"
 )
 if defined NEED_TORCH (
     echo [install] %TORCH_COMMAND%
@@ -63,6 +67,7 @@ echo [install] requirements_versions.txt + requirements_crispz.txt ^(insightface
 %PYTHON% -s cz_doctor.py --numpy-check || (
     echo [install] numpy 2 slipped in: pinning numpy 1.26.4 back
     %PYTHON% -m pip install "numpy==1.26.4" "onnx==1.16.2" || (echo [install] ERROR: numpy pin failed & pause & exit /b 1)
+    %PYTHON% -m pip uninstall -y ml-dtypes >nul 2>&1
 )
 
 if not exist config.txt (

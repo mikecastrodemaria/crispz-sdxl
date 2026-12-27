@@ -236,6 +236,15 @@ def main_cli(argv):
         state, detail = torch_fits_gpu()
         print(f'[doctor] {detail}')
         return 1 if state == 'arch_mismatch' else 0
+    if argv[:1] == ['--torch-state']:
+        # One word on stdout for the install scripts (ok, no_cuda, arch_mismatch,
+        # no_torch), the detail on stderr. A batch file reads it with for /f: the
+        # chained "a && b || (c)" of the first version silently kept a torch that
+        # could not run (Mike's second install.bat run, 2026-12-27).
+        state, detail = torch_fits_gpu()
+        print(f'[doctor] {detail}', file=sys.stderr)
+        print(state)
+        return 0
     if argv[:1] == ['--numpy-check']:
         ok, version = numpy_ok()
         print(f'[doctor] numpy {version}')

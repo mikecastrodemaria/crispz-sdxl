@@ -53,7 +53,7 @@ class TestScripts(unittest.TestCase):
         for ext in ('.bat', '.sh'):
             text = read('install' + ext)
             self.assertIn('-r requirements_versions.txt -r requirements_crispz.txt', text, 'one pip call for both files')
-            self.assertIn('--torch-check', text)
+            self.assertIn('--torch-state', text)
             self.assertIn('--numpy-check', text)
             self.assertIn('cu128', text)
             self.assertIn('RTX 50', text)

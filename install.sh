@@ -38,16 +38,17 @@ else
     DEFAULT_TORCH="pip install torch==2.1.0 torchvision==0.16.0 --extra-index-url https://download.pytorch.org/whl/cu121"
 fi
 TORCH_COMMAND="${TORCH_COMMAND:-$DEFAULT_TORCH}"
-NEED_TORCH=1
-if "$PYTHON" -c "import torch" >/dev/null 2>&1; then
-    if "$PYTHON" -s cz_doctor.py --torch-check; then
-        NEED_TORCH=
-        echo "[install] torch kept (set TORCH_COMMAND and remove it to change)"
-    else
-        echo "[install] the installed torch cannot run on this GPU: replacing it"
-        "$PYTHON" -m pip uninstall -y torch torchvision >/dev/null
-    fi
-fi
+TORCH_STATE="$("$PYTHON" -s cz_doctor.py --torch-state 2>/dev/null || echo no_torch)"
+echo "[install] torch state: $TORCH_STATE"
+NEED_TORCH=
+case "$TORCH_STATE" in
+    no_torch) NEED_TORCH=1;;
+    arch_mismatch)
+        echo "[install] the installed torch cannot run on this GPU: removing it"
+        "$PYTHON" -m pip uninstall -y torch torchvision
+        NEED_TORCH=1;;
+    *) echo "[install] torch kept (set TORCH_COMMAND and remove it to change)";;
+esac
 if [ -n "$NEED_TORCH" ]; then
     echo "[install] $TORCH_COMMAND"
     # shellcheck disable=SC2086
@@ -64,6 +65,7 @@ fi
 if ! "$PYTHON" -s cz_doctor.py --numpy-check; then
     echo "[install] numpy 2 slipped in: pinning numpy 1.26.4 back"
     "$PYTHON" -m pip install "numpy==1.26.4" "onnx==1.16.2" || { echo "[install] ERROR: numpy pin failed"; exit 1; }
+    "$PYTHON" -m pip uninstall -y ml-dtypes >/dev/null 2>&1
 fi
 
 if [ ! -f config.txt ]; then
