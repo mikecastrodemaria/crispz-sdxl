@@ -54,6 +54,8 @@ class TestScripts(unittest.TestCase):
             text = read('install' + ext)
             self.assertIn('-r requirements_versions.txt -r requirements_crispz.txt', text, 'one pip call for both files')
             self.assertIn('--torch-state', text)
+            self.assertIn('--torch-recommend', text)
+            self.assertNotIn("csv,noheader 2^>nul') do", text, 'no comma inside a for /f command')
             self.assertIn('--numpy-check', text)
             self.assertIn('cu128', text)
             self.assertIn('RTX 50', text)

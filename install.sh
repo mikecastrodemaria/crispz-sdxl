@@ -37,6 +37,7 @@ elif echo "$GPU_NAME" | grep -qi "RTX 50"; then
 else
     DEFAULT_TORCH="pip install torch==2.1.0 torchvision==0.16.0 --extra-index-url https://download.pytorch.org/whl/cu121"
 fi
+TORCH_COMMAND_SET="${TORCH_COMMAND:-}"
 TORCH_COMMAND="${TORCH_COMMAND:-$DEFAULT_TORCH}"
 TORCH_STATE="$("$PYTHON" -s cz_doctor.py --torch-state 2>/dev/null || echo no_torch)"
 echo "[install] torch state: $TORCH_STATE"
@@ -44,6 +45,10 @@ NEED_TORCH=
 case "$TORCH_STATE" in
     no_torch) NEED_TORCH=1;;
     arch_mismatch)
+        # torch still installed: it knows the GPU capability and names the build to take
+        if [ -z "${TORCH_COMMAND_SET:-}" ]; then
+            TORCH_COMMAND="$("$PYTHON" -s cz_doctor.py --torch-recommend 2>/dev/null || echo "$TORCH_COMMAND")"
+        fi
         echo "[install] the installed torch cannot run on this GPU: removing it"
         "$PYTHON" -m pip uninstall -y torch torchvision
         NEED_TORCH=1;;

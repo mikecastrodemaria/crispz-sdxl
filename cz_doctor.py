@@ -72,6 +72,23 @@ def torch_fits_gpu():
 
 
 BLACKWELL_TORCH = 'pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128'
+DEFAULT_TORCH = 'pip install torch==2.1.0 torchvision==0.16.0 --extra-index-url https://download.pytorch.org/whl/cu121'
+
+
+def recommended_torch():
+    """The torch install command for this machine's GPU. Blackwell (sm_100, sm_120:
+    RTX 50xx, B200) needs cu128 and a torch >= 2.7; everything torch 2.1 cu121 knows
+    (sm_50 to sm_90) keeps the Fooocus pin."""
+    try:
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore')
+            import torch
+            if torch.cuda.is_available() and torch.cuda.get_device_capability(0)[0] >= 10:
+                return BLACKWELL_TORCH
+    except Exception:
+        pass
+    return DEFAULT_TORCH
 
 
 def _module_version(name):
@@ -236,6 +253,12 @@ def main_cli(argv):
         state, detail = torch_fits_gpu()
         print(f'[doctor] {detail}')
         return 1 if state == 'arch_mismatch' else 0
+    if argv[:1] == ['--torch-recommend']:
+        # The pip command for THIS GPU, from torch's own view of it (needs the old torch
+        # still installed): nvidia-smi parsing in a batch file is fragile (the comma of
+        # "csv,noheader" is a for /f separator; Mike's third run, 2026-12-27).
+        print(recommended_torch())
+        return 0
     if argv[:1] == ['--torch-state']:
         # One word on stdout for the install scripts (ok, no_cuda, arch_mismatch,
         # no_torch), the detail on stderr. A batch file reads it with for /f: the

@@ -138,6 +138,18 @@ class TestEnvironmentChecks(unittest.TestCase):
                 self.assertEqual(cz_doctor.main_cli(['--torch-state']), 0)
         self.assertEqual(out.getvalue().strip(), 'arch_mismatch')
 
+    def test_torch_recommend_without_torch_is_the_fooocus_pin(self):
+        with mock.patch.dict(sys.modules, {'torch': None}):
+            self.assertEqual(cz_doctor.recommended_torch(), cz_doctor.DEFAULT_TORCH)
+        fake_torch = mock.Mock()
+        fake_torch.cuda.is_available.return_value = True
+        fake_torch.cuda.get_device_capability.return_value = (12, 0)
+        with mock.patch.dict(sys.modules, {'torch': fake_torch}):
+            self.assertEqual(cz_doctor.recommended_torch(), cz_doctor.BLACKWELL_TORCH)
+            with mock.patch('sys.stdout', new_callable=io.StringIO) as out:
+                cz_doctor.main_cli(['--torch-recommend'])
+            self.assertIn('cu128', out.getvalue())
+
     def test_numpy_check_cli(self):
         with mock.patch.object(cz_doctor, 'numpy_ok', return_value=(True, '1.26.4')):
             self.assertEqual(cz_doctor.main_cli(['--numpy-check']), 0)

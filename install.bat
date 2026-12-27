@@ -32,13 +32,11 @@ REM torch: the Fooocus default is 2.1.0 cu121 (sm_50 to sm_90). An RTX 50xx (Bla
 REM sm_120) needs a cu128 build: detected through nvidia-smi, and the doctor's --torch-check
 REM replaces a torch that cannot run on the GPU (seen 2026-12-27: torch 2.1 installed fine on
 REM a 5090 and would have crashed at the first generation). TORCH_COMMAND still wins.
+REM No comma inside the for /f command: "csv,noheader" was split into two arguments by cmd
+REM (third run, 2026-12-27), so the header line is skipped instead.
 set "GPU_NAME="
-for /f "delims=" %%g in ('nvidia-smi --query-gpu=name --format=csv,noheader 2^>nul') do if not defined GPU_NAME set "GPU_NAME=%%g"
+for /f "skip=1 delims=" %%g in ('nvidia-smi --query-gpu=name --format=csv 2^>nul') do if not defined GPU_NAME set "GPU_NAME=%%g"
 if defined GPU_NAME echo [install] GPU: %GPU_NAME%
-if not defined TORCH_COMMAND (
-    echo %GPU_NAME% | findstr /i /c:"RTX 50" >nul && set "TORCH_COMMAND=pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128"
-)
-if not defined TORCH_COMMAND set "TORCH_COMMAND=pip install torch==2.1.0 torchvision==0.16.0 --extra-index-url https://download.pytorch.org/whl/cu121"
 REM The decision is one word from Python, printed here, never a chained && / || guess.
 set "TORCH_STATE=no_torch"
 for /f "delims=" %%s in ('%PYTHON% -s cz_doctor.py --torch-state 2^>nul') do set "TORCH_STATE=%%s"
@@ -46,10 +44,16 @@ echo [install] torch state: %TORCH_STATE%
 set "NEED_TORCH="
 if "%TORCH_STATE%"=="no_torch" set "NEED_TORCH=1"
 if "%TORCH_STATE%"=="arch_mismatch" (
+    REM torch still installed here: it knows the GPU capability, so it names the build to take
+    if not defined TORCH_COMMAND for /f "delims=" %%c in ('%PYTHON% -s cz_doctor.py --torch-recommend 2^>nul') do set "TORCH_COMMAND=%%c"
     echo [install] the installed torch cannot run on this GPU: removing it
     %PYTHON% -m pip uninstall -y torch torchvision
     set "NEED_TORCH=1"
 )
+if not defined TORCH_COMMAND (
+    echo %GPU_NAME% | findstr /i /c:"RTX 50" >nul && set "TORCH_COMMAND=pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128"
+)
+if not defined TORCH_COMMAND set "TORCH_COMMAND=pip install torch==2.1.0 torchvision==0.16.0 --extra-index-url https://download.pytorch.org/whl/cu121"
 if defined NEED_TORCH (
     echo [install] %TORCH_COMMAND%
     %PYTHON% -m %TORCH_COMMAND% || (echo [install] ERROR: torch install failed & pause & exit /b 1)

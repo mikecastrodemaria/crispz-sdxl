@@ -35,6 +35,11 @@ Only fork-specific changes are listed here — upstream history is available via
   `install.bat` is not reliable in cmd; the decision is now one word from
   `cz_doctor.py --torch-state` (ok, no_cuda, arch_mismatch, no_torch), printed by the script
   before it acts. The leftover `ml-dtypes` 0.7 (needs numpy 2) is removed with the re-pin.
+- Third run: the decision worked but `nvidia-smi --format=csv,noheader` inside a `for /f`
+  was split at the comma by cmd, no GPU name, torch 2.1 cu121 came back. The header line
+  is skipped instead of `noheader`, and `cz_doctor.py --torch-recommend` names the build
+  from torch's own view of the GPU capability (sm_100 and above: cu128), so the choice no
+  longer depends on parsing nvidia-smi.
 
 ### Notes
 - Not run here: the Windows scripts (no cmd.exe) and a full install (no GPU). Mike's first
