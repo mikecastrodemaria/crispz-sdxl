@@ -153,8 +153,8 @@ def config_report(path=None):
                             f'whole list and uses its default models folder. Fix the path (check the drive letter, '
                             f'the case does not matter on Windows, spaces do) or remove the entry.')
     if any(k in data for k in MODEL_PATH_KEYS):
-        lines.append('    note            : caps.models and caps.loras list SDXL only (cz_models.py); SD 1.5 files '
-                     'stay available in the Fooocus UI')
+        lines.append('    note            : caps list SDXL and SD 1.5 (caps.sd15 names the SD 1.5 files); other '
+                     'architectures are hidden and counted in caps.hidden')
     return lines, problems
 
 

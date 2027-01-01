@@ -1721,6 +1721,19 @@ def _filter_by_arch(filenames, folder_paths, detect_fn, compat_set, label):
 # ---------------------------------------------------------------------------
 
 
+def checkpoint_arch(name):
+    """'sdxl', 'sd', ... for a checkpoint of the dropdown, from its safetensors header (no
+    weights read); 'no_header' when it cannot be told (.ckpt) or the file is missing.
+    Used by the worker to know an SD 1.5 base model BEFORE it loads anything."""
+    full = _resolve_full_path(str(name), paths_checkpoints)
+    if full is None:
+        return 'no_header'
+    try:
+        return _detect_checkpoint_arch(full)
+    except Exception:
+        return 'no_header'
+
+
 def get_model_filenames(folder_paths, extensions=None, name_filter=None):
     if extensions is None:
         extensions = ['.pth', '.ckpt', '.bin', '.safetensors', '.fooocus.patch']

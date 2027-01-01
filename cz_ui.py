@@ -86,6 +86,17 @@ def shared_fields(model, lora_names, lora_weights, styles, performance, guidance
     return spec
 
 
+def model_note(model, sd15_models, default_arch='sdxl'):
+    """The line under the checkpoint menu: which architecture, and what that changes."""
+    if not model or model == KEEP_LOADED:
+        return 'The checkpoint loaded in the engine is used.'
+    if model in (sd15_models or []):
+        return ('**SD 1.5**: sizes around 512 (512x512, 512x768, 768x512). Off for this model: Image Prompt refs, '
+                'refiner, Extreme Speed / Lightning / Hyper-SD, the Fooocus inpaint patch (plain inpaint is used). '
+                'SDXL LoRAs are dropped.')
+    return '**SDXL**: sizes around 1024. SD 1.5 LoRAs are dropped.'
+
+
 def seed_value(seed):
     try:
         seed = int(seed)
@@ -285,7 +296,8 @@ def build(gr, backend, cfg=None):
     defaults = options.get('defaults') or {}
     models = [KEEP_LOADED] + list(caps.get('models') or [])
     loras = ['None'] + list(caps.get('loras') or [])
-    ratios = list(options.get('aspect_ratios') or []) + [RATIO_CUSTOM]
+    sd15_models = list((caps.get('sd15') or {}).get('models') or [])
+    ratios = list(options.get('aspect_ratios') or []) + list(options.get('aspect_ratios_sd15') or []) + [RATIO_CUSTOM]
     default_ratio = defaults.get('aspect_ratio') if defaults.get('aspect_ratio') in ratios else ratios[0]
     max_refs = int((caps.get('supports') or {}).get('max_refs') or 4)
     faces_ok = bool((caps.get('supports') or {}).get('faces'))
@@ -393,7 +405,8 @@ def build(gr, backend, cfg=None):
             # ---- shared right column
             with gr.Column(scale=1):
                 gr.Markdown('### Model')
-                sh_model = gr.Dropdown(choices=models, value=KEEP_LOADED, label='Checkpoint (SDXL only)')
+                sh_model = gr.Dropdown(choices=models, value=KEEP_LOADED, label='Checkpoint (SDXL or SD 1.5)')
+                sh_model_note = gr.Markdown(model_note(KEEP_LOADED, sd15_models))
                 sh_lora_names, sh_lora_weights = [], []
                 for i in range(LORA_SLOTS):
                     with gr.Row():
@@ -451,6 +464,9 @@ def build(gr, backend, cfg=None):
         def on_refresh():
             return _caps_for_display(backend.caps())
 
+        def on_model(model):
+            return model_note(model, sd15_models)
+
         def sync_denoise(method):
             return gr.update(value=I2I_METHODS.get(method, (2.0, 0.0))[1])
 
@@ -459,6 +475,7 @@ def build(gr, backend, cfg=None):
                          outputs=[t2i_gallery, t2i_status, t2i_json])
         ed_button.click(on_edit, inputs=[ed_image, ed_mask, ed_prompt, ed_denoise, ed_seed, ed_steps, ed_count] + ed_refs
                         + shared_inputs, outputs=[ed_gallery, ed_status, ed_json])
+        sh_model.change(on_model, inputs=sh_model, outputs=sh_model_note)
         i2i_method.change(sync_denoise, inputs=i2i_method, outputs=i2i_denoise)
         i2i_button.click(on_i2i, inputs=[i2i_image, i2i_method, i2i_denoise, i2i_prompt, i2i_seed, i2i_steps, i2i_count]
                          + shared_inputs, outputs=[i2i_gallery, i2i_status, i2i_json])
@@ -472,9 +489,9 @@ def build(gr, backend, cfg=None):
             # here too (crispz-dataset-studio, czp). As a client of the Fooocus app
             # they are already there, one hop away; binding them again would loop.
             import cz_protocol
-            cz_protocol.bind_gradio(gr)
+            cz_protocol.bind_gradio(gr, route='local')
     blocks.cz_handlers = {'t2i': on_t2i, 'edit': on_edit, 'i2i': on_i2i, 'inpaint': on_inpaint, 'faces': on_faces,
-                          'refresh': on_refresh, 'sync_denoise': sync_denoise}
+                          'refresh': on_refresh, 'sync_denoise': sync_denoise, 'model': on_model}
     return blocks
 
 

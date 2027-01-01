@@ -45,11 +45,29 @@ def refresh_controlnets(model_paths):
 
 @torch.no_grad()
 @torch.inference_mode()
+def base_model_arch():
+    """'sdxl', 'sd15', or the class name of an unsupported base model.
+
+    crispz-sdxl, 2027-01-01: upstream Fooocus only accepts SDXL as the base model, by the
+    check below, while ldm_patched loads and samples SD 1.x natively (Fooocus already uses
+    that for an SD 1.5 refiner). SD 1.5 is accepted as a base model; what has no SD 1.5
+    counterpart (Fooocus inpaint patch, IP-Adapter and ControlNet models, the speed LoRAs,
+    a refiner) is switched off with a console line in modules/async_worker.py."""
+    model = model_base.unet_with_lora.model
+    if isinstance(model, SDXL):
+        return 'sdxl'
+    import ldm_patched.modules.supported_models as supported_models
+    if isinstance(getattr(model, 'model_config', None), supported_models.SD15):
+        return 'sd15'
+    return type(model).__name__
+
+
 def assert_model_integrity():
     error_message = None
 
-    if not isinstance(model_base.unet_with_lora.model, SDXL):
-        error_message = 'You have selected base model other than SDXL. This is not supported yet.'
+    arch = base_model_arch()
+    if arch not in ('sdxl', 'sd15'):
+        error_message = f'The base model must be SDXL or SD 1.5 (this one is {arch}). This is not supported yet.'
 
     if error_message is not None:
         raise NotImplementedError(error_message)

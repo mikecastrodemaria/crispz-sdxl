@@ -148,7 +148,9 @@ def fooocus_fill(image, mask):
 
 
 class InpaintWorker:
-    def __init__(self, image, mask, use_fill=True, k=0.618):
+    def __init__(self, image, mask, use_fill=True, k=0.618, shape_ceil=1024):
+        # shape_ceil: working size of the inpainted area, 1024 for SDXL (the historical
+        # constant), 512 for an SD 1.5 base model (crispz-sdxl, 2027-01-01).
         a, b, c, d = compute_initial_abcd(mask > 0)
         a, b, c, d = solve_abcd(mask, a, b, c, d, k=k)
 
@@ -158,11 +160,11 @@ class InpaintWorker:
         self.interested_image = image[a:b, c:d]
 
         # super resolution
-        if get_image_shape_ceil(self.interested_image) < 1024:
+        if get_image_shape_ceil(self.interested_image) < shape_ceil:
             self.interested_image = perform_upscale(self.interested_image)
 
         # resize to make images ready for diffusion
-        self.interested_image = set_image_shape_ceil(self.interested_image, 1024)
+        self.interested_image = set_image_shape_ceil(self.interested_image, shape_ceil)
         self.interested_fill = self.interested_image.copy()
         H, W, C = self.interested_image.shape
 

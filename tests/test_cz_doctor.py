@@ -192,7 +192,7 @@ class TestConfigReport(unittest.TestCase):
         self.assertIn('MISSING', text)
         self.assertEqual(len(problems), 1)
         self.assertIn('path_checkpoints: 1 folder(s) do not exist', problems[0])
-        self.assertIn('SDXL only', text)
+        self.assertIn('SDXL and SD 1.5', text)
 
     def test_no_config_is_not_a_problem(self):
         lines, problems = cz_doctor.config_report(os.path.join(self.dir, 'absent.txt'))

@@ -1,4 +1,4 @@
-"""crispz-sdxl: the SDXL-only model lists a family client may rely on.
+"""crispz-sdxl: the model lists a family client may rely on (SDXL and SD 1.5).
 
 Fooocus2026 keeps SD 1.5 checkpoints and every LoRA that is not Flux or SD3 in
 its dropdowns (custom-8, modules/config.py: _COMPAT_CHECKPOINT holds 'sd',
@@ -10,8 +10,10 @@ an x4 upscaler) and about 2500 LoRAs, Flux, Qwen, Z-Image, Wan and Krea
 included, when the arch cache was empty.
 
 This module reads the safetensors headers (no weight loading, same reader as
-modules.config) and keeps only what is SDXL, or cannot be read (.ckpt, .pt,
-.bin, kept with a warning: the family cannot tell). Results are cached by path
+modules.config) and keeps what the engine renders: SDXL, and SD 1.5 since the
+base model check was opened (2027-01-01, first SD 1.5 image through the engine
+on the CPU bench), each file with its architecture. What cannot be read
+(.ckpt, .pt, .bin) is kept as 'unknown': the family cannot tell. Results are cached by path
 and mtime in crispz_arch_cache.json next to the app: the first scan of a
 network drive with thousands of files takes a minute, the next ones nothing.
 """
@@ -93,8 +95,12 @@ def lora_arch(path):
     return 'other'
 
 
+ENGINE_ARCHS = ('sdxl', 'sd')  # what the engine renders: SDXL, and SD 1.x since 2027-01-01
+
+
 def _classify(names, folders, detect, kind, cache):
-    kept, hidden, changed = [], [], False
+    """(kept names, {name: arch} of the kept ones, hidden [(name, arch)], cache changed)."""
+    kept, archs, hidden, changed = [], {}, [], False
     for name in names:
         full = None
         for folder in folders:
@@ -104,11 +110,13 @@ def _classify(names, folders, detect, kind, cache):
                 break
         if full is None:
             kept.append(name)  # not on disk any more: the engine will say so
+            archs[name] = 'unknown'
             continue
         try:
             mtime = os.path.getmtime(full)
         except OSError:
             kept.append(name)
+            archs[name] = 'unknown'
             continue
         key = f'{kind}:{full.replace(chr(92), "/")}'
         entry = cache.get(key)
@@ -118,19 +126,21 @@ def _classify(names, folders, detect, kind, cache):
             arch = detect(full)
             cache[key] = {'arch': arch, 'mtime': mtime}
             changed = True
-        if arch in ('sdxl', 'unknown'):
+        if arch in ENGINE_ARCHS or arch == 'unknown':
             kept.append(name)
+            archs[name] = 'sd15' if arch == 'sd' else arch
         else:
             hidden.append((name, arch))
-    return kept, hidden, changed
+    return kept, archs, hidden, changed
 
 
-def sdxl_lists(models, loras, model_folders, lora_folders):
-    """(models_kept, loras_kept, report). report = {'checkpoints': {arch: count},
+def model_lists(models, loras, model_folders, lora_folders):
+    """(models_kept, loras_kept, archs, report). archs = {'models': {name: 'sdxl' |
+    'sd15' | 'unknown'}, 'loras': {...}}; report = {'checkpoints': {arch: count},
     'loras': {arch: count}} of what was hidden, for caps and the console."""
     cache = _load_cache()
-    kept_models, hidden_models, c1 = _classify(models, model_folders, checkpoint_arch, 'checkpoint', cache)
-    kept_loras, hidden_loras, c2 = _classify(loras, lora_folders, lora_arch, 'lora', cache)
+    kept_models, arch_models, hidden_models, c1 = _classify(models, model_folders, checkpoint_arch, 'checkpoint', cache)
+    kept_loras, arch_loras, hidden_loras, c2 = _classify(loras, lora_folders, lora_arch, 'lora', cache)
     if c1 or c2:
         _save_cache(cache)
     report = {}
@@ -141,6 +151,31 @@ def sdxl_lists(models, loras, model_folders, lora_folders):
         if counts:
             report[label] = counts
     if report:
-        cz_core.log('caps hide what is not SDXL: ' + '; '.join(
+        cz_core.log('caps hide what the engine cannot render (not SDXL, not SD 1.5): ' + '; '.join(
             f'{label} ' + ', '.join(f'{n} {arch}' for arch, n in sorted(c.items())) for label, c in report.items()))
-    return kept_models, kept_loras, report
+    return kept_models, kept_loras, {'models': arch_models, 'loras': arch_loras}, report
+
+
+def sdxl_lists(models, loras, model_folders, lora_folders):
+    """The SDXL-only view (lot 2): what is SDXL or unreadable, SD 1.5 counted as hidden."""
+    kept_models, kept_loras, archs, report = model_lists(models, loras, model_folders, lora_folders)
+    for label, names, key in (('checkpoints', kept_models, 'models'), ('loras', kept_loras, 'loras')):
+        sd = [n for n in names if archs[key].get(n) == 'sd15']
+        if sd:
+            report.setdefault(label, {})['sd'] = len(sd)
+    return ([n for n in kept_models if archs['models'].get(n) != 'sd15'],
+            [n for n in kept_loras if archs['loras'].get(n) != 'sd15'], report)
+
+
+def arch_of_checkpoint(name):
+    """'sdxl', 'sd15' or 'unknown' for a checkpoint name of the Fooocus list."""
+    import modules.config as cfg
+    arch = cfg.checkpoint_arch(name)
+    return {'sd': 'sd15', 'sdxl': 'sdxl'}.get(arch, 'unknown')
+
+
+def arch_of_lora(name):
+    """'sdxl', 'sd15' or 'unknown' for a LoRA name of the Fooocus list (cached)."""
+    import modules.config as cfg
+    _, _, archs, _ = model_lists([], [name], [], list(cfg.paths_loras))
+    return archs['loras'].get(name, 'unknown')

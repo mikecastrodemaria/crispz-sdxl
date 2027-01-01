@@ -3,6 +3,42 @@
 This fork is based on [lllyasviel/Fooocus](https://github.com/lllyasviel/Fooocus) **v2.5.5**.
 Only fork-specific changes are listed here — upstream history is available via `git log`.
 
+## [crispz-sdxl 0.1.0] (unreleased): SD 1.5 as a base model, next to SDXL
+
+Decision (Mike, 2027-01-01): the crispz interface must serve SD 1.5 and SDXL. This lifts
+the lot 1 rule "the engine stays as it is": four small, commented changes under `modules/`.
+Measured on a CPU bench (4 cores, torch 2.7.1+cpu, `v1-5-pruned-emaonly-fp16`), numbers in
+`FORK.md`.
+
+### Added
+- **SD 1.5 base model.** Upstream Fooocus refused it by one check
+  (`assert_model_integrity`), while `ldm_patched` renders SD 1.x natively.
+  `modules/default_pipeline.py` accepts SDXL and SD 1.5 (`base_model_arch()`);
+  `modules/config.py` `checkpoint_arch(name)` tells the architecture from the file header
+  before anything loads.
+- **What has no SD 1.5 counterpart is switched off, with a console line each**
+  (`modules/async_worker.py`): Image Prompt / FaceSwap / PyraCanny / CPDS inputs (their
+  IP-Adapter and ControlNet models are SDXL only), the refiner, Extreme Speed / Lightning /
+  Hyper-SD (SDXL LoRAs, Speed is used), the Fooocus inpaint patch (plain latent inpaint).
+- **Working size per architecture.** Vary, Upscale and Inpaint hard coded a 1024 floor:
+  a Vary of a 512 image ran at 1024x1024 on SD 1.5, 61 s per step on the bench against
+  7.6 s at 512. The floor is 512 (ceiling 1024) for SD 1.5, unchanged for SDXL
+  (`InpaintWorker(shape_ceil=...)`).
+- **crispz layer.** `caps.models` and `caps.loras` list SDXL and SD 1.5, `caps.sd15` names
+  the SD 1.5 files, `caps.supports_by_arch` says what each architecture runs,
+  `caps.options.aspect_ratios_sd15` the sizes. `cz_pipeline.adapt_to_arch()` applies the
+  same rules up front and reports them as warnings in the result: refs, refiner and fast
+  performances dropped for SD 1.5, a gen without a size gets 512x512 / 512x768 / 768x512,
+  LoRAs of the other architecture are dropped (they would load nothing). The result carries
+  `arch`; SD 1.5 files are tagged `sd15` in their name. The crispz UI shows the
+  architecture under the checkpoint menu and offers the SD 1.5 sizes.
+- `CZP_ENGINE_ARGS`: engine flags for the czp local route (`--always-cpu` on a machine
+  without a GPU, the bf16 flags on the 5090).
+
+### Fixed
+- `czp` waited its full timeout (one hour) when the Fooocus worker thread had died at
+  start; `fooocus_protocol.execute()` now answers code 1 with the reason at once.
+
 ## [crispz-sdxl 0.1.0] (unreleased): lot 4, install, update and boot check scripts
 
 ### Added

@@ -363,9 +363,24 @@ def execute(args, worker, timeout=3600):
             flag, _ = task.yields.pop(0)
             if flag == 'finish':
                 return task
+        if not _worker_alive(worker):
+            # Seen 2027-01-01: the worker thread died while importing the pipeline (an SD 1.5
+            # default model refused by the old SDXL-only check) and this loop waited an hour.
+            raise ProtocolError('the Fooocus worker thread is not running (it died at start: see the '
+                                'traceback above, usually the default model or a missing file)', 1)
         time.sleep(0.05)
     task.last_stop = 'stop'
     raise ProtocolError(f'no result after {timeout} s', 1)
+
+
+def _worker_alive(worker):
+    """True while the engine's worker thread runs. A worker without a `worker` function
+    (the fake engine of cz_pipeline renders in the caller's thread) is always alive."""
+    target = getattr(worker, 'worker', None)
+    if target is None:
+        return True
+    import threading
+    return any(t.is_alive() and getattr(t, '_target', None) is target for t in threading.enumerate())
 
 
 def run(spec, op, route, worker, timeout=3600):
@@ -484,7 +499,11 @@ def probe_instance(url, timeout=4):
 def _load_config():
     """Config + listes de modeles, SANS le thread worker : caps ne charge ni GPU ni modele
     (protocole §5). update_files() scanne les dossiers (architectures en cache)."""
-    sys.argv = [sys.argv[0]]  # args_manager analyse sys.argv a l'import
+    # args_manager analyse sys.argv a l'import : seuls les flags du moteur y passent.
+    # CZP_ENGINE_ARGS (crispz-sdxl, 2027-01-01) les fournit a la route locale, ex.
+    # "--always-cpu" sur une machine sans GPU, "--always-high-vram --unet-in-bf16" sur la 5090.
+    import shlex
+    sys.argv = [sys.argv[0]] + shlex.split(os.environ.get('CZP_ENGINE_ARGS', ''))
     if ROOT not in sys.path:
         sys.path.insert(0, ROOT)
     os.chdir(ROOT)

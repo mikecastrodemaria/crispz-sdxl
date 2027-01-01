@@ -556,6 +556,8 @@ def worker():
             denoising_strength = 0.85
         if async_task.overwrite_vary_strength > 0:
             denoising_strength = async_task.overwrite_vary_strength
+        native_min = getattr(async_task, 'native_min', 1024)
+        native_max = getattr(async_task, 'native_max', 2048)
         # custom-6: force Vary output to the selected Aspect Ratio dimensions
         if getattr(async_task, 'use_aspect_for_vary', False):
             try:
@@ -569,16 +571,16 @@ def worker():
                 uov_input_image = resize_image(uov_input_image, target_w, target_h, resize_mode=1)
             else:
                 shape_ceil = get_image_shape_ceil(uov_input_image)
-                shape_ceil = max(1024, min(2048, shape_ceil))
+                shape_ceil = max(native_min, min(native_max, shape_ceil))
                 uov_input_image = set_image_shape_ceil(uov_input_image, shape_ceil)
         else:
             shape_ceil = get_image_shape_ceil(uov_input_image)
-            if shape_ceil < 1024:
+            if shape_ceil < native_min:
                 print(f'[Vary] Image is resized because it is too small.')
-                shape_ceil = 1024
-            elif shape_ceil > 2048:
+                shape_ceil = native_min
+            elif shape_ceil > native_max:
                 print(f'[Vary] Image is resized because it is too big.')
-                shape_ceil = 2048
+                shape_ceil = native_max
             uov_input_image = set_image_shape_ceil(uov_input_image, shape_ceil)
         initial_pixels = core.numpy_to_pytorch(uov_input_image)
         if advance_progress:
@@ -608,7 +610,8 @@ def worker():
             image=inpaint_image,
             mask=inpaint_mask,
             use_fill=denoising_strength > 0.99,
-            k=inpaint_respective_field
+            k=inpaint_respective_field,
+            shape_ceil=getattr(async_task, 'native_min', 1024)
         )
         if async_task.debugging_inpaint_preprocessor:
             yield_result(async_task, inpaint_worker.current_task.visualize_mask_processing(), 100,
@@ -719,10 +722,11 @@ def worker():
         else:
             f = 1.0
         shape_ceil = get_shape_ceil(H * f, W * f)
-        if shape_ceil < 1024:
+        native_min = getattr(async_task, 'native_min', 1024)
+        if shape_ceil < native_min:
             print(f'[Upscale] Image is resized because it is too small.')
-            uov_input_image = set_image_shape_ceil(uov_input_image, 1024)
-            shape_ceil = 1024
+            uov_input_image = set_image_shape_ceil(uov_input_image, native_min)
+            shape_ceil = native_min
         else:
             uov_input_image = resample_image(uov_input_image, width=W * f, height=H * f)
         image_is_super_large = shape_ceil > 2800
@@ -1224,6 +1228,45 @@ def worker():
         if async_task.base_model_name == async_task.refiner_model_name:
             print(f'Refiner disabled because base model and refiner are same.')
             async_task.refiner_model_name = 'None'
+
+        # crispz-sdxl, 2027-01-01: SD 1.5 as a base model. Everything below that relies on
+        # an SDXL-only auxiliary model is switched off here, each with its console line, so
+        # the render runs instead of failing halfway (or loading an SDXL patch on an SD 1.5
+        # UNet). The arch comes from the file header, before any model is loaded.
+        async_task.base_arch = modules.config.checkpoint_arch(async_task.base_model_name)
+        # Working size of Vary / Upscale / Inpaint: Fooocus hard codes a 1024 floor (SDXL's
+        # native size). On SD 1.5 that doubles subjects at full denoise and is 4 times the
+        # pixels: measured on the CPU bench, a Vary of a 512 image ran at 1024x1024, 61 s per
+        # step against 7.6 s at 512. SD 1.5 works at 512, up to 1024.
+        async_task.native_min, async_task.native_max = (512, 1024) if async_task.base_arch == 'sd' else (1024, 2048)
+        if async_task.base_arch == 'sd':
+            print(f'[SD1.5] Base model {async_task.base_model_name} is SD 1.5: SDXL-only features are off for this task.')
+            if Performance.has_restricted_features(async_task.performance_selection):
+                print(f'[SD1.5] Performance {async_task.performance_selection.value} needs an SDXL LoRA: using Speed.')
+                async_task.performance_selection = Performance.SPEED
+                async_task.steps = async_task.performance_selection.steps()
+                async_task.original_steps = async_task.steps
+            if async_task.refiner_model_name != 'None':
+                print(f'[SD1.5] Refiner {async_task.refiner_model_name} ignored: a refiner needs an SDXL base model.')
+                async_task.refiner_model_name = 'None'
+            if async_task.inpaint_engine != 'None':
+                if async_task.input_image_checkbox and async_task.current_tab == 'inpaint':
+                    print(f'[SD1.5] Inpaint engine {async_task.inpaint_engine} is an SDXL patch: plain latent inpaint is used.')
+                async_task.inpaint_engine = 'None'
+            for ctrl in async_task.enhance_ctrls:
+                if ctrl[10] != 'None':
+                    print(f'[SD1.5] Enhance inpaint engine {ctrl[10]} is an SDXL patch: plain latent inpaint is used.')
+                    ctrl[10] = 'None'
+            dropped = sum(len(v) for v in async_task.cn_tasks.values())
+            if dropped:
+                print(f'[SD1.5] {dropped} Image Prompt / FaceSwap / PyraCanny / CPDS input(s) ignored: '
+                      f'their IP-Adapter and ControlNet models are SDXL only.')
+                for key in async_task.cn_tasks:
+                    async_task.cn_tasks[key] = []
+            async_task.mixing_image_prompt_and_vary_upscale = False
+            async_task.mixing_image_prompt_and_inpaint = False
+            if async_task.current_tab == 'ip':
+                async_task.input_image_checkbox = False
 
         current_progress = 0
         if async_task.performance_selection == Performance.EXTREME_SPEED:

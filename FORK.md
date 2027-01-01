@@ -1,6 +1,6 @@
 # crispz-sdxl: the crispz family on the Fooocus2026 SDXL engine
 
-Status: lot 4 done (install, update, boot check), branch `wip/crispz-sdxl`, version 0.1.0 unreleased.
+Status: lot 4 done, SD 1.5 base model added (2027-01-01), branch `wip/crispz-sdxl`, version 0.1.0 unreleased.
 Decisions taken by Mike on 2026-10-31: the Fooocus UI stays, `cli_caps` answers as `crispz-sdxl`.
 
 ## What it is
@@ -41,9 +41,47 @@ Nothing had to be reverse engineered from `webui.py`:
 Measured on the cloud container (Python 3.13, no torch, no gradio): `import modules.config`
 takes about 1 s and writes `config.txt`; `modules.async_worker` cannot import (torch).
 
+## SD 1.5 next to SDXL (2027-01-01)
+
+Mike's requirement: the crispz interface serves SD 1.5 and SDXL. Upstream Fooocus refuses
+an SD 1.5 base model by one check; `ldm_patched` renders it. The lot 1 rule "the engine
+stays as it is" is lifted for this, with four commented changes:
+
+| File | Change |
+|---|---|
+| `modules/default_pipeline.py` | `base_model_arch()`, `assert_model_integrity()` accepts SDXL and SD 1.5 |
+| `modules/config.py` | `checkpoint_arch(name)` from the file header; a path list keeps its existing folders |
+| `modules/async_worker.py` | SD 1.5: refs / ControlNets, refiner, fast performances and the inpaint patch switched off with a console line; working size floor 512 instead of 1024 |
+| `modules/inpaint_worker.py` | `InpaintWorker(shape_ceil=...)` |
+
+What SD 1.5 runs: gen, edit (img2img), Vary, Upscale, Inpaint (plain latent), Outpaint,
+Enhance, SD 1.5 LoRAs, styles, Fooocus V2 expansion. What it does not: Image Prompt,
+FaceSwap, PyraCanny, CPDS, refiner, Extreme Speed / Lightning / Hyper-SD, the Fooocus
+inpaint patch. `caps.supports_by_arch` says it to clients, results carry warnings.
+
+Bench (cloud container, 4 CPU cores, 15 GB, Python 3.11, torch 2.7.1+cpu,
+`v1-5-pruned-emaonly-fp16.safetensors`, through `czp --local` with
+`CZP_ENGINE_ARGS=--always-cpu`):
+
+| Test | Result |
+|---|---|
+| before the change | worker thread dies: "You have selected base model other than SDXL", and czp waited its timeout |
+| gen 512x512, 4 steps | ok, 35 s, a recognisable but soft image |
+| gen 512x512, 16 steps | ok, 138 s (7.6 s per step), a clean image |
+| Vary 0.5 of a 512 image, before the size fix | ran at 1024x1024, 61 s per step |
+| Vary 0.5, after | 512x512, 66 s in all |
+| Inpaint with a mask | ok, 84 s, plain latent inpaint, the masked area is redrawn |
+| gen with refs + Lightning + refiner | ok, 41 s, three warnings, none applied |
+| edit (img2img 0.6) | ok, 62 s |
+
+Not measured: SDXL through the same bench (a 6.9 GB checkpoint does not fit 15 GB of RAM in
+fp32), and any of this on the RTX 5090. Upscale 2x on SD 1.5 was not run (tiled pass at
+1024 and above, too slow on CPU).
+
 ## Architecture decision
 
-The Fooocus engine stays as it is under `modules/`, `ldm_patched/`, `extras/`. A crispz
+The Fooocus engine stays as it is under `modules/`, `ldm_patched/`, `extras/` (except the
+SD 1.5 changes listed above). A crispz
 layer sits beside `webui.py`, at the repo root like the other family apps:
 
 | File | Role | Lot |
@@ -147,6 +185,7 @@ keeps `path_outputs`, the crispz layer copies into `out/`, `crispz.keep_fooocus_
 | CPU tests, lot 2 bis | 58 tests in 1.8 s (czp local route, SDXL filter, doctor) | `tests/test_protocol.py`, `tests/test_cz_models.py`, `tests/test_cz_doctor.py` |
 | CPU tests, lot 3 | 75 crispz tests in 2 s (backends, UI specs and callbacks, layout with a fake gr, extras, outpaint) | `tests/test_cz_backend.py`, `tests/test_cz_ui.py` |
 | Gradio 3.41.2 on Python 3.13 | does not install (markupsafe wheel), so the real layout is untested here | lot 3 validation by Mike |
+| crispz UI under the real Gradio 3.41.2 (bench venv, Python 3.11, 2027-01-01) | `cz_ui.build` ok, 139 components, page served, `cli_caps` and `cli_gen` answer over HTTP with the fake engine | `app.py --fake` equivalent |
 | Lot 4 scripts | bash -n green on the 5 .sh; .bat files unrun (no cmd.exe here) | `tests/test_cz_scripts.py` |
 | install.bat, first run on the 5090 (2026-12-27) | torch 2.1 cu121 installed (no sm_120), insightface pulled numpy 2.2.6 and broke the stack | fixed: one pip call, numpy and onnx pinned, Blackwell detection, doctor checks |
 | Mike's library, czp local route, empty arch cache | 154 checkpoints and about 2500 LoRAs listed, SD 1.5, SVD, Flux, Qwen, Z-Image, Wan, Krea included | motivated `cz_models.py` |

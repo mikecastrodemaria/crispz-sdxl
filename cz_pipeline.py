@@ -59,6 +59,21 @@ EXTRA_FIELDS = ('styles', 'refiner', 'refiner_switch', 'performance', 'guidance'
                 'sampler', 'scheduler', 'outpaint')
 OUTPAINT_DIRECTIONS = ('Left', 'Right', 'Top', 'Bottom')
 
+# SD 1.5 as a base model (2027-01-01). Upstream Fooocus refuses it; ldm_patched renders
+# it, and modules/default_pipeline.py now lets it through. What Fooocus builds on
+# SDXL-only auxiliary models has no SD 1.5 counterpart here: it is dropped with a
+# warning in the result (and a console line in the worker), never silently.
+# Measured on the CPU bench (4 cores, torch 2.7.1+cpu, v1-5-pruned-emaonly-fp16):
+# 512x512, 4 steps, 35 s; see FORK.md.
+SUPPORTS_BY_ARCH = {
+    'sdxl': {'gen': True, 'edit': True, 'upscale': True, 'inpaint': True, 'outpaint': True, 'refs': True,
+             'detail_faces': True, 'refiner': True, 'fast_performances': True, 'inpaint_engine': True},
+    'sd15': {'gen': True, 'edit': True, 'upscale': True, 'inpaint': True, 'outpaint': True, 'refs': False,
+             'detail_faces': True, 'refiner': False, 'fast_performances': False, 'inpaint_engine': False},
+}
+SD15_SIZES = ('512x512', '512x768', '768x512', '640x640', '576x768', '768x576', '512x896', '896x512', '768x768')
+SD15_FAST = ('Extreme Speed', 'Lightning', 'Hyper-SD')
+
 ProtocolError = fp.ProtocolError
 
 _SIZE = re.compile(r'(\d+)\D+(\d+)')
@@ -164,13 +179,15 @@ class FakeWorker:
                  if f.get(f'lora{i}_enabled') and f.get(f'lora{i}_name') not in (None, 'None')]
         refs = sum(1 for i in range(8) if f.get(f'cn{i}_image') is not None)
         cfg = cz_core.load_config()
-        meta = {'tool': cz_core.TOOL, 'version': cz_core.VERSION, 'engine': 'fake', 'op': op,
+        import cz_models
+        arch = cz_models.arch_of_checkpoint(f.get('base_model'))
+        meta = {'tool': cz_core.TOOL, 'version': cz_core.VERSION, 'engine': 'fake', 'op': op, 'arch': arch,
                 'prompt': f.get('prompt'), 'negative': f.get('negative'), 'seed': seed,
                 'width': width, 'height': height, 'steps': f.get('overwrite_step'),
                 'guidance': f.get('cfg'), 'model': f.get('base_model'), 'loras': loras, 'refs': refs,
                 'sampler': f.get('sampler'), 'scheduler': f.get('scheduler'), 'styles': list(f.get('styles') or []),
                 'refiner': f.get('refiner'), 'performance': f.get('performance')}
-        path = cz_imageio.output_path(cfg['tag'], seed, width, height)
+        path = cz_imageio.output_path(tag_for(arch, cfg), seed, width, height)
         cz_imageio.save_image(image, path, meta, a1111=True)
         cz_core.log(f'FAKE engine rendered {op} {width}x{height} seed {seed} -> {path} '
                     '(placeholder image: no SDXL model was run)')
@@ -337,6 +354,76 @@ def run_worker_op(spec, op, route, engine, timeout):
     return result
 
 
+# ------------------------------------------------------------- arch rules
+
+def task_arch(spec, route):
+    """('sdxl' | 'sd15' | 'unknown', checkpoint name) of the model this task will run
+    on: the spec's model when the route lets it choose, else the engine's default."""
+    import cz_models
+    import modules.config as cfg
+    name = None
+    switch = route != 'remote' or cz_core.load_config()['allow_model_switch']
+    if spec.get('model') and switch:
+        try:
+            name = fp._resolve_model(str(spec['model']), list(cfg.model_filenames))
+        except ProtocolError:
+            name = None  # the protocol validator reports it with its own message
+    if name is None:
+        name = cfg.default_base_model_name
+    return cz_models.arch_of_checkpoint(name), name
+
+
+def adapt_to_arch(spec, op, route):
+    """(spec, arch, warnings). For an SD 1.5 model: refs, refiner and the fast
+    performances are taken out with a warning, a gen without a size gets an SD 1.5
+    size, and LoRAs of the other architecture are dropped (they would load nothing,
+    Fooocus only prints "lora key not loaded"). For SDXL: only the LoRA check."""
+    import cz_models
+    arch, name = task_arch(spec, route)
+    spec = dict(spec)
+    warnings = []
+    if arch == 'unknown':
+        return spec, arch, warnings
+    if spec.get('loras'):
+        kept = []
+        for entry in spec['loras']:
+            lora_name = str(entry).rpartition(':')[0] or str(entry)
+            try:
+                import modules.xyz_grid as xyz
+                resolved = xyz._resolve_lora(lora_name)
+            except ValueError:
+                kept.append(entry)  # unknown name: the protocol validator answers code 2
+                continue
+            lora = cz_models.arch_of_lora(resolved)
+            if lora in ('sdxl', 'sd15') and lora != arch:
+                warnings.append(f'LoRA {resolved} is {lora.upper()} and the model {name} is {arch.upper()}: dropped, '
+                                f'it would not apply')
+            else:
+                kept.append(entry)
+        spec['loras'] = kept
+    if arch != 'sd15':
+        return spec, arch, warnings
+    if spec.get('refs'):
+        warnings.append(f'{len(spec["refs"])} ref(s) ignored: Image Prompt (IP-Adapter) models are SDXL only, '
+                        f'the model {name} is SD 1.5')
+        spec.pop('refs')
+    if spec.get('refiner') not in (None, '', 'None'):
+        warnings.append('refiner ignored: a refiner needs an SDXL base model')
+        spec.pop('refiner')
+        spec.pop('refiner_switch', None)
+    if spec.get('performance') in SD15_FAST:
+        warnings.append(f'performance {spec["performance"]} needs an SDXL LoRA: Speed is used')
+        spec['performance'] = 'Speed'
+    if op == 'gen' and spec.get('width') is None and spec.get('height') is None:
+        import modules.config as cfg
+        w, h = _parse_size(str(cfg.default_aspect_ratio).replace('*', 'x'))
+        if max(w, h) > 768:
+            size = (512, 768) if h > w else (768, 512) if w > h else (512, 512)
+            warnings.append(f'no size given: {size[0]}x{size[1]} for SD 1.5 instead of the default {w}x{h}')
+            spec['width'], spec['height'] = size
+    return spec, arch, warnings
+
+
 # ------------------------------------------------------------------- edit
 
 def validate_edit_spec(spec):
@@ -441,6 +528,14 @@ def run_faces(spec):
 
 # ------------------------------------------------------------------ entry
 
+def tag_for(arch, cfg=None):
+    """File name tag: crispz.tag, except that the default 'sdxl' becomes 'sd15' for an
+    SD 1.5 render, so a dataset folder tells the two apart at a glance."""
+    cfg = cfg or cz_core.load_config()
+    tag = str(cfg['tag'])
+    return 'sd15' if arch == 'sd15' and tag == cz_core.DEFAULTS['tag'] else tag
+
+
 def _import_outputs(result, spec, op, fake):
     """The Fooocus files -> family files in out/ (fake ones already are), then a
     copy into the spec's out_dir when given."""
@@ -451,12 +546,12 @@ def _import_outputs(result, spec, op, fake):
             images.append(src)
             continue
         meta = {'tool': cz_core.TOOL, 'version': cz_core.VERSION,
-                'engine': f'{fp.TOOL} {fp.tool_version()}', 'op': op,
+                'engine': f'{fp.TOOL} {fp.tool_version()}', 'op': op, 'arch': result.get('arch'),
                 'prompt': spec.get('prompt'), 'negative': spec.get('negative'),
                 'seed': result['seed_used'], 'steps': spec.get('steps'), 'model': spec.get('model'),
                 'loras': result.get('loras', []), 'refs': result.get('refs_used', 0),
                 'denoise': result.get('denoise', spec.get('denoise'))}
-        images.append(cz_imageio.import_image(src, meta, cfg['tag'], result['seed_used'],
+        images.append(cz_imageio.import_image(src, meta, tag_for(result.get('arch'), cfg), result['seed_used'],
                                               keep_source=cfg['keep_fooocus_outputs']))
     out_dir = spec.get('out_dir')
     if out_dir:
@@ -490,10 +585,13 @@ def generate(spec, op=None, route='local', timeout=3600):
     # out_dir is handled here, after the family import, not by fooocus_protocol.run
     # (which would copy the Fooocus-named file): the spec it sees has none.
     inner = {k: v for k, v in spec.items() if k != 'out_dir'}
+    inner, arch, arch_warnings = adapt_to_arch(inner, op, route)
     if op == 'edit':
         result = run_edit(inner, route, engine, timeout)
     else:
         result = run_worker_op(inner, op, route, engine, timeout)
+    result['arch'] = arch
+    result['warnings'] = arch_warnings + list(result.get('warnings') or [])
     result['tool'] = cz_core.TOOL
     result['version'] = cz_core.VERSION
     result['engine'] = {'tool': fp.TOOL, 'version': fp.tool_version(), 'fake': fake}

@@ -286,6 +286,9 @@ class TestRemoteRoute(FakeEngineCase):
         with mock.patch.object(cz_protocol, 'ROUTE', 'local'):
             buttons = cz_protocol.bind_gradio(gr)
             self.assertEqual(cz_protocol.ROUTE, 'remote')
+            cz_protocol.bind_gradio(gr, route='local')  # app.py standalone owns the engine
+            self.assertEqual(cz_protocol.ROUTE, 'local')
+            bound[:] = bound[:4]
         self.assertEqual([b[0] for b in bound], ['cli_caps', 'cli_gen', 'cli_edit', 'cli_faces'])
         self.assertEqual(set(buttons), set(cz_protocol.endpoints()))
         self.assertTrue(all(b[1] is cz_protocol.endpoints()[b[0]] and b[2] is False for b in bound))

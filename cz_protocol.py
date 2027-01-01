@@ -86,6 +86,7 @@ def options():
         return {'styles': list(sdxl_styles.legal_style_names), 'performances': flags.Performance.values(),
                 'samplers': list(flags.sampler_list), 'schedulers': list(flags.scheduler_list),
                 'aspect_ratios': [str(x).replace('*', 'x') for x in cfg.available_aspect_ratios],
+                'aspect_ratios_sd15': list(cz_pipeline.SD15_SIZES),
                 'outpaint': list(cz_pipeline.OUTPAINT_DIRECTIONS),
                 'defaults': {'styles': list(cfg.default_styles), 'performance': cfg.default_performance,
                              'guidance': cfg.default_cfg_scale, 'sharpness': cfg.default_sample_sharpness,
@@ -102,16 +103,19 @@ def caps_dict(models=None, loras=None):
     """The cli_caps answer. supports.* is computed from cz_pipeline.IMPLEMENTED_OPS,
     so a client never reads a capability this lot does not run; planned ops are
     listed apart with their lot."""
-    hidden = {}
+    hidden, sd15 = {}, {'models': [], 'loras': []}
     if models is None or loras is None:
         import cz_models
         import modules.config as cfg
         models = list(cfg.model_filenames) if models is None else models
         loras = list(cfg.lora_filenames) if loras is None else loras
-        # The Fooocus lists keep SD 1.5 and every non Flux LoRA (custom-8); a family
-        # client needs SDXL only. Hidden counts are reported, never silent.
-        models, loras, hidden = cz_models.sdxl_lists(models, loras, list(cfg.paths_checkpoints),
-                                                     list(cfg.paths_loras))
+        # The Fooocus lists keep everything that is not Flux or SD3 (custom-8); the engine
+        # renders SDXL and SD 1.5. The rest is hidden and counted, never silent; the SD 1.5
+        # names are listed apart so a client knows which rules apply (supports_by_arch).
+        models, loras, archs, hidden = cz_models.model_lists(models, loras, list(cfg.paths_checkpoints),
+                                                             list(cfg.paths_loras))
+        sd15 = {'models': [n for n in models if archs['models'].get(n) == 'sd15'],
+                'loras': [n for n in loras if archs['loras'].get(n) == 'sd15']}
     ops = list(cz_pipeline.IMPLEMENTED_OPS)
     faces_ok = 'faces' in ops and cz_face.available()
     if 'faces' in ops and not faces_ok:
@@ -137,6 +141,9 @@ def caps_dict(models=None, loras=None):
             'detail_faces': 'gen' in ops, 'detail_hands': 'gen' in ops,
         },
         'models': list(models), 'loras': list(loras), 'hidden': hidden,
+        'archs': ['sdxl', 'sd15'],
+        'sd15': sd15,
+        'supports_by_arch': cz_pipeline.SUPPORTS_BY_ARCH,
         'options': options(),
         'extras': list(cz_pipeline.EXTRA_FIELDS),
         'model_loaded': cz_pipeline.model_loaded(),
@@ -194,13 +201,15 @@ def endpoints():
     return {'cli_caps': cli_caps, 'cli_gen': cli_gen, 'cli_edit': cli_edit, 'cli_faces': cli_faces}
 
 
-def bind_gradio(gr):
+def bind_gradio(gr, route='remote'):
     """Hidden buttons in the current gr.Blocks context, one per endpoint, out
     of the Gradio queue so POST /run/<api_name> answers (Gradio 3.41). Replaces
     the custom-26 pair in webui.py: cli_caps now answers as crispz-sdxl, with
     the engine named inside. Returns {api_name: button}."""
+    # route 'remote': the Fooocus app, whose user owns the loaded checkpoint. route 'local':
+    # app.py standalone, this process owns the engine and a spec may choose its model.
     global ROUTE
-    ROUTE = 'remote'
+    ROUTE = route
     buttons = {}
     with gr.Row(visible=False):
         spec_in = gr.Textbox(visible=False)
