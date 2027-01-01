@@ -136,5 +136,21 @@ class TestSd15Rules(ArchCase):
         self.assertEqual(cfg.checkpoint_arch('epicrealism_sd15.safetensors'), 'sd')
 
 
+class TestEngineErrorReason(unittest.TestCase):
+    def test_the_reason_of_a_failed_task_reaches_the_client(self):
+        import cz_pipeline
+
+        class Task:
+            results = []
+            last_error = 'HTTPError: HTTP Error 429: Too Many Requests'
+        with self.assertRaises(cz_pipeline.ProtocolError) as cm:
+            cz_pipeline._collect_images(Task())
+        self.assertIn('the engine failed: HTTPError: HTTP Error 429', str(cm.exception))
+        Task.last_error = None
+        with self.assertRaises(cz_pipeline.ProtocolError) as cm:
+            cz_pipeline._collect_images(Task())
+        self.assertIn('no image file was produced', str(cm.exception))
+
+
 if __name__ == '__main__':
     unittest.main()

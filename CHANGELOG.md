@@ -38,6 +38,9 @@ Measured on a CPU bench (4 cores, torch 2.7.1+cpu, `v1-5-pruned-emaonly-fp16`), 
 ### Fixed
 - `czp` waited its full timeout (one hour) when the Fooocus worker thread had died at
   start; `fooocus_protocol.execute()` now answers code 1 with the reason at once.
+- A task that fails inside the worker (a 429 on the Lightning LoRA download, on the bench)
+  answered "no image file was produced": the worker keeps the reason on the task
+  (`task.last_error`) and the client reads "the engine failed: HTTPError: ...".
 
 ## [crispz-sdxl 0.1.0] (unreleased): lot 4, install, update and boot check scripts
 

@@ -1655,6 +1655,11 @@ def worker():
                 pipeline.prepare_text_encoder(async_call=True)
             except:
                 traceback.print_exc()
+                # crispz-sdxl, 2027-01-01: keep the reason on the task. A protocol client only
+                # saw "no image file was produced" (a 429 on a LoRA download, that day).
+                import sys as _sys
+                _etype, _evalue = _sys.exc_info()[:2]
+                task.last_error = f'{getattr(_etype, "__name__", "Error")}: {_evalue}'
                 task.yields.append(['finish', task.results])
             finally:
                 if pid in modules.patch.patch_settings:

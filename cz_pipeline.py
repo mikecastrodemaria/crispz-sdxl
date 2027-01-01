@@ -310,7 +310,9 @@ def apply_extras(args, extras, warnings):
 def _collect_images(task):
     images = [r for r in task.results if isinstance(r, str) and os.path.isfile(r)]
     if not images:
-        raise ProtocolError('no image file was produced (generation interrupted?)', 1)
+        reason = getattr(task, 'last_error', None)
+        raise ProtocolError(f'the engine failed: {reason}' if reason else
+                            'no image file was produced (generation interrupted?)', 1)
     return images
 
 
