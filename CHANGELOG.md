@@ -35,6 +35,10 @@ Measured on a CPU bench (4 cores, torch 2.7.1+cpu, `v1-5-pruned-emaonly-fp16`), 
 - `CZP_ENGINE_ARGS`: engine flags for the czp local route (`--always-cpu` on a machine
   without a GPU, the bf16 flags on the 5090).
 
+- **SDXL measured on the same bench** with `juggernautXL_v8Rundiffusion` under torch
+  2.7.1: gen (Lightning, 1024x1024, a clean image), Image Prompt with one ref, inpaint with
+  the Fooocus patch v2.6, Vary, edit. All pass through `czp --local`; table in `FORK.md`.
+
 ### Fixed
 - `czp` waited its full timeout (one hour) when the Fooocus worker thread had died at
   start; `fooocus_protocol.execute()` now answers code 1 with the reason at once.

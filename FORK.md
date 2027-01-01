@@ -74,9 +74,22 @@ Bench (cloud container, 4 CPU cores, 15 GB, Python 3.11, torch 2.7.1+cpu,
 | gen with refs + Lightning + refiner | ok, 41 s, three warnings, none applied |
 | edit (img2img 0.6) | ok, 62 s |
 
-Not measured: SDXL through the same bench (a 6.9 GB checkpoint does not fit 15 GB of RAM in
-fp32), and any of this on the RTX 5090. Upscale 2x on SD 1.5 was not run (tiled pass at
-1024 and above, too slow on CPU).
+SDXL on the same bench (same day, `juggernautXL_v8Rundiffusion.safetensors`, 24 GB of swap
+added, so the timings are pessimistic: two UNet copies swap during an inpaint):
+
+| Test | Result |
+|---|---|
+| gen 768x768, 6 steps, Speed preset (CFG 7) | ok, 183 s, a burnt and striped image: too few steps for dpmpp_2m_sde at CFG 7, not an engine fault |
+| gen 1024x1024, Lightning (4 steps, euler, CFG 1) | ok, 370 s (55 s per step), a clean photographic image: the engine is sound under torch 2.7.1 |
+| gen with 1 ref (Image Prompt, IP-Adapter plus) | ok, 547 s, `refs_used: 1`, the subject of the ref comes back in the asked style |
+| inpaint with a mask, Fooocus patch v2.6 | ok, 701 s, the object appears in the masked area |
+| Vary 0.5 (op upscale, factor 1) | ok, 400 s, a close variant at 1024x1024 |
+| edit (img2img 0.7) | ok, 358 s, same subject, the scene follows the prompt |
+| a failed download (HTTP 429 on the Lightning LoRA) | the client read "no image file was produced"; now "the engine failed: HTTPError: ..." |
+
+Not measured: any of this on the RTX 5090 (no GPU here), Upscale 1.5x / 2x (tiled pass, too
+slow on CPU), FaceSwap, PyraCanny, CPDS, Enhance (`detail_faces`: GroundingDINO + SAM), and
+the `faces` op with the real insightface model.
 
 ## Architecture decision
 
